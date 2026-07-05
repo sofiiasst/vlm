@@ -89,7 +89,7 @@ def ask_gpt(image_base64):
     return response.json()
 
 
-cropped = crop_image("img_7.png", (583.5183715820312, 132.625732421875, 693.7532958984375,401.15045166015625), "cropped_tool.jpg")
+cropped = crop_image("real_images/drill_0.png", (583.5183715820312, 132.625732421875, 693.7532958984375,401.15045166015625), "cropped_tool.jpg")
 image_b64 = encode_image(cropped)
 
 result = ask_gpt(image_b64)
