@@ -10,7 +10,7 @@ import shutil
 
 load_dotenv()
 
-api_key = os.getenv("OPENAI_API_KEY")
+api_key = os.getenv("API_KEY")
 
 ZIP_FILE = "Copy of rgb.zip"
 EXTRACT_FOLDER = "construction_images"
@@ -27,7 +27,6 @@ if not os.path.exists(EXTRACT_FOLDER):
 OUTPUT_FOLDER = "selected_backgrounds"
 RESULTS_FILE = "results.jsonl"
 
-TOP_K = 100
 
 os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 
@@ -95,13 +94,26 @@ How much usable floor is visible?
 0 = very far away
 
 4. placement_area (0-10)
-Amount of free floor suitable for placing tools.
+10 = Large open floor area. Multiple tools could be placed without overlapping existing objects
+8 = Mostly open floor with only minor obstacles
+5 = Some usable floor, but placement options are limited
+2 = Very little free floor available
+0 = No suitable floor area for placing tools
 
-5. clutter (0-10)
-10 = almost no obstacles
-0 = heavily cluttered
+
+5. darkness (0-10)
+10 = Well-lit image. The floor is clearly visible and easy to inspect.
+8 = Slightly dim, but the floor is still clearly visible.
+5 = Noticeably dark, with some loss of floor details.
+2 = Very dark. Most floor details are difficult to distinguish.
+0 = Extremely dark. The floor is barely or not visible at all.
+
 
 6. overall (0-10)
+overall should be your final holistic score for this background.
+It must consider all other metrics together, not just one metric in isolation.
+Higher overall means a better background for placing tools on the ground.
+
 
 Return VALID JSON ONLY.
 
@@ -109,7 +121,7 @@ Return VALID JSON ONLY.
   "camera_angle": number,
   "camera_distance": number,
   "placement_area": number,
-  "clutter": number,
+  "darkness": number,
   "overall": number,
   "usable": true,
   "reason": "One sentence."
@@ -163,12 +175,10 @@ def process_image(image_path):
     return result
 
 
-
-def save_result(result):
+def save_result(to_save):
 
     with open(RESULTS_FILE, "a") as f:
-        f.write(json.dumps(result) + "\n")
-
+        f.write(json.dumps(to_save) + "\n")
 
 
 
@@ -181,10 +191,7 @@ for ext in ["*.jpg", "*.jpeg", "*.png", "*.bmp"]:
         Path(EXTRACT_FOLDER).rglob(ext)
     )
 
-print(f"Found {len(image_files)} images.")
-
-
-
+print(f"Testing with {len(image_files)} images.")
 results = []
 for image in image_files:
 
