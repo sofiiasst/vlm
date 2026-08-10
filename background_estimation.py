@@ -1,19 +1,26 @@
 import os
+from urllib import response
 import requests
 import json
 import base64
 import zipfile
 from PIL import Image
-from dotenv import load_dotenv
 from pathlib import Path
 import shutil
+from openai import OpenAI
 
-load_dotenv()
 
-api_key = os.getenv("API_KEY")
+client = OpenAI(
+    base_url='http://127.0.0.1:11434/v1',
+    api_key='ollama'
+)
 
 ZIP_FILE = "Copy of rgb.zip"
 EXTRACT_FOLDER = "construction_images"
+OUTPUT_FOLDER = "selected_backgrounds"
+RESULTS_FILE = "results.jsonl"
+os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
 
 if not os.path.exists(EXTRACT_FOLDER):
     print("Extracting ZIP...")
@@ -23,51 +30,28 @@ if not os.path.exists(EXTRACT_FOLDER):
 
     print("Done.")
 
-
-OUTPUT_FOLDER = "selected_backgrounds"
-RESULTS_FILE = "results.jsonl"
-
-
-os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-
-
 def resize_image(image_path, max_size=1024):
 
     img = Image.open(image_path).convert("RGB")
-
     w, h = img.size
-
     scale = min(max_size / w, max_size / h, 1)
 
     if scale < 1:
         img = img.resize(
             (int(w * scale), int(h * scale))
         )
-
     return img
 
 
 def encode_image(img):
 
     from io import BytesIO
-
     buffer = BytesIO()
-
     img.save(buffer, format="JPEG", quality=90)
-
     return base64.b64encode(buffer.getvalue()).decode("utf-8")
 
 
-def ask_gpt(image_base64):
-
-    url = "https://api.openai.com/v1/responses"
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
-
-    prompt = """
+prompt = """
 You are evaluating construction site backgrounds for synthetic data generation.
 
 The images will be used to place construction tools on the ground.
@@ -117,7 +101,7 @@ Higher overall means a better background for placing tools on the ground.
 
 Return VALID JSON ONLY.
 
-  "floor_visibility": number,
+{ "floor_visibility": number,
   "camera_angle": number,
   "camera_distance": number,
   "placement_area": number,
@@ -129,49 +113,33 @@ Return VALID JSON ONLY.
 Do not output anything except JSON.
 """
 
-    payload = {
-        "model": "gpt-4.1",
-        "input": [
+def ask_gpt(image_base64):
+    response = client.chat.completions.create(
+        model="qwen2.5vl:7b",
+        messages=[
             {
                 "role": "user",
                 "content": [
+                    {"type": "text", "text": prompt},
                     {
-                        "type": "input_text",
-                        "text": prompt
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"},
                     },
-                    {
-                        "type": "input_image",
-                        "image_url": f"data:image/jpeg;base64,{image_base64}"
-                    }
-                ]
+                ],
             }
-        ]
-    }
-
-    response = requests.post(
-        url,
-        headers=headers,
-        json=payload,
-        timeout=60
+        ],
+        response_format={"type": "json_object"},
     )
-
-    return response.json()
-
+    return response.choices[0].message.content
+    
 
 def process_image(image_path):
-
     img = resize_image(image_path)
-
     image_b64 = encode_image(img)
-
-    response = ask_gpt(image_b64)
-
-    text = response["output"][0]["content"][0]["text"]
-
+    text = ask_gpt(image_b64)
+    print("RAW RESPONSE:", repr(text))
     result = json.loads(text)
-
     result["filename"] = str(image_path)
-
     return result
 
 
@@ -184,12 +152,10 @@ def save_result(to_save):
 
 
 image_files = []
-
 for ext in ["*.jpg", "*.jpeg", "*.png", "*.bmp"]:
+    image_files.extend(Path(EXTRACT_FOLDER).rglob(ext))
+image_files = image_files[:100]
 
-    image_files.extend(
-        Path(EXTRACT_FOLDER).rglob(ext)
-    )
 
 print(f"Testing with {len(image_files)} images.")
 results = []
@@ -216,7 +182,7 @@ results.sort(
 
 
 os.makedirs("selected_backgrounds", exist_ok=True)
-for r in results[:100]:
+for r in results[:10]:
 
     shutil.copy(
         r["filename"],
